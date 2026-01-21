@@ -12,6 +12,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 interface Account {
   id: number;
+  tool: string;
   email: string;
   password: string;
   status: string;
@@ -21,6 +22,7 @@ interface Account {
 
 interface Status {
   running: boolean;
+  tool?: string;
   current: number;
   total: number;
   success: number;
@@ -28,19 +30,29 @@ interface Status {
   logs: string[];
 }
 
+interface Tool {
+  type: string;
+  name: string;
+  signup_url: string;
+}
+
 export default function Home() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [status, setStatus] = useState<Status | null>(null);
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [selectedTool, setSelectedTool] = useState<string>("windsurf");
   const [count, setCount] = useState(1);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [filterTool, setFilterTool] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredAccounts = accounts.filter((account) => {
     const matchesStatus = filterStatus === "all" || account.status === filterStatus;
+    const matchesTool = filterTool === "all" || account.tool === filterTool;
     const matchesSearch = searchQuery === "" || account.email.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesStatus && matchesSearch;
+    return matchesStatus && matchesTool && matchesSearch;
   });
 
   const fetchAccounts = useCallback(async () => {
@@ -63,15 +75,26 @@ export default function Home() {
     }
   }, []);
 
+  const fetchTools = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/tools`);
+      const data = await res.json();
+      setTools(data.tools || []);
+    } catch (e) {
+      console.error("获取工具列表失败", e);
+    }
+  }, []);
+
   useEffect(() => {
     fetchAccounts();
     fetchStatus();
+    fetchTools();
     const interval = setInterval(() => {
       fetchAccounts();
       fetchStatus();
     }, 3000);
     return () => clearInterval(interval);
-  }, [fetchAccounts, fetchStatus]);
+  }, [fetchAccounts, fetchStatus, fetchTools]);
 
   const startRegister = async () => {
     setLoading(true);
@@ -79,7 +102,7 @@ export default function Home() {
       await fetch(`${API_BASE}/api/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ count }),
+        body: JSON.stringify({ tool: selectedTool, count }),
       });
       fetchStatus();
     } catch (e) {
@@ -172,10 +195,23 @@ export default function Home() {
         <Card>
           <CardHeader>
             <CardTitle>注册控制</CardTitle>
-            <CardDescription>启动或停止自动注册任务</CardDescription>
+            <CardDescription>选择工具并启动自动注册任务</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-4 flex-wrap">
+              <select
+                value={selectedTool}
+                onChange={(e) => setSelectedTool(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm font-medium"
+              >
+                {tools.length > 0 ? (
+                  tools.map((t) => (
+                    <option key={t.type} value={t.type}>{t.name}</option>
+                  ))
+                ) : (
+                  <option value="windsurf">Windsurf</option>
+                )}
+              </select>
               <Input
                 type="number"
                 min={1}
@@ -211,10 +247,10 @@ export default function Home() {
         <Card>
           <CardHeader>
             <CardTitle>账号列表</CardTitle>
-            <CardDescription>已注册的 Windsurf 账号 (显示 {filteredAccounts.length}/{accounts.length})</CardDescription>
+            <CardDescription>已注册账号 (显示 {filteredAccounts.length}/{accounts.length})</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-4 mb-4">
+            <div className="flex items-center gap-4 mb-4 flex-wrap">
               <div className="relative flex-1 max-w-sm">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -226,6 +262,16 @@ export default function Home() {
               </div>
               <div className="flex items-center gap-2">
                 <Filter className="h-4 w-4 text-muted-foreground" />
+                <select
+                  value={filterTool}
+                  onChange={(e) => setFilterTool(e.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="all">全部工具</option>
+                  {tools.map((t) => (
+                    <option key={t.type} value={t.type}>{t.name}</option>
+                  ))}
+                </select>
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
@@ -243,6 +289,7 @@ export default function Home() {
               <TableHeader>
                 <TableRow>
                   <TableHead>ID</TableHead>
+                  <TableHead>工具</TableHead>
                   <TableHead>邮箱</TableHead>
                   <TableHead>密码</TableHead>
                   <TableHead>状态</TableHead>
@@ -254,6 +301,7 @@ export default function Home() {
                 {filteredAccounts.map((account) => (
                   <TableRow key={account.id}>
                     <TableCell className="font-mono">{account.id}</TableCell>
+                    <TableCell><Badge variant="outline">{account.tool}</Badge></TableCell>
                     <TableCell className="font-mono text-sm">{account.email}</TableCell>
                     <TableCell className="font-mono text-sm">{account.password}</TableCell>
                     <TableCell>{getStatusBadge(account.status)}</TableCell>
@@ -273,7 +321,7 @@ export default function Home() {
                 ))}
                 {filteredAccounts.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
+                    <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
                       {accounts.length === 0 ? "暂无账号" : "无匹配结果"}
                     </TableCell>
                   </TableRow>
