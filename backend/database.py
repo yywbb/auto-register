@@ -11,18 +11,31 @@ def init_db():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS accounts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tool TEXT NOT NULL DEFAULT 'windsurf',
-            email TEXT NOT NULL,
-            password TEXT NOT NULL,
-            status TEXT DEFAULT 'pending',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            verified_at TIMESTAMP,
-            UNIQUE(tool, email)
-        )
-    """)
+    # 检查是否存在旧表结构
+    cursor.execute("PRAGMA table_info(accounts)")
+    columns = [col[1] for col in cursor.fetchall()]
+    
+    if 'tool' not in columns and len(columns) > 0:
+        # 旧表结构，添加 tool 列
+        logger.info("检测到旧表结构，正在迁移...")
+        cursor.execute("ALTER TABLE accounts ADD COLUMN tool TEXT DEFAULT 'windsurf'")
+        cursor.execute("UPDATE accounts SET tool = 'windsurf' WHERE tool IS NULL")
+        conn.commit()
+        logger.info("数据库迁移完成")
+    elif len(columns) == 0:
+        # 新建表
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tool TEXT NOT NULL DEFAULT 'windsurf',
+                email TEXT NOT NULL,
+                password TEXT NOT NULL,
+                status TEXT DEFAULT 'pending',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                verified_at TIMESTAMP,
+                UNIQUE(tool, email)
+            )
+        """)
     
     conn.commit()
     conn.close()
@@ -68,13 +81,14 @@ def update_account_status(email: str, status: str, tool: str = "windsurf"):
 def get_all_accounts(tool: str = None):
     """获取所有账号"""
     conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
     
     if tool:
-        cursor.execute("SELECT * FROM accounts WHERE tool = ? ORDER BY created_at DESC", (tool,))
+        cursor.execute("SELECT id, COALESCE(tool, 'windsurf') as tool, email, password, status, created_at, verified_at FROM accounts WHERE tool = ? ORDER BY created_at DESC", (tool,))
     else:
-        cursor.execute("SELECT * FROM accounts ORDER BY created_at DESC")
-    accounts = cursor.fetchall()
+        cursor.execute("SELECT id, COALESCE(tool, 'windsurf') as tool, email, password, status, created_at, verified_at FROM accounts ORDER BY created_at DESC")
+    accounts = [dict(row) for row in cursor.fetchall()]
     
     conn.close()
     return accounts

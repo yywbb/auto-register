@@ -77,18 +77,7 @@ async def list_accounts(tool: Optional[str] = Query(None)):
     accounts = get_all_accounts(tool)
     return {
         "total": len(accounts),
-        "accounts": [
-            {
-                "id": a[0],
-                "tool": a[1],
-                "email": a[2],
-                "password": a[3],
-                "status": a[4],
-                "created_at": a[5],
-                "verified_at": a[6]
-            }
-            for a in accounts
-        ]
+        "accounts": accounts
     }
 
 @app.get("/api/accounts/verified")
